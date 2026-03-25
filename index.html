@@ -150,8 +150,8 @@
   </div></div>
   <div class="wrap" style="padding-top:8px;padding-bottom:60px;">
     <div class="conn-bar"><div class="cdot spin" id="cdot"></div><div class="ctext" id="ctext">Connecting to Google Sheets...</div></div>
-    <div class="api-row">
-      <label>Anthropic API Key</label>
+    <div class="api-row" id="api-row">
+      <label>Anthropic API Key <span style="font-weight:400;text-transform:none;letter-spacing:0;font-size:11px;">— only needed once, saved permanently</span></label>
       <div class="frow">
         <input class="finput" type="password" id="apikey" placeholder="sk-ant-...">
         <button class="fbtn" onclick="saveKey()">Save</button>
@@ -218,12 +218,17 @@ async function init(){
     }else setConn(false,'Could not connect to sheet');
   }catch(e){setConn(false,'Connection failed');}
   updateBtn();
-  const k=sessionStorage.getItem('prana_key');
-  if(k){document.getElementById('apikey').value='••••••••••••••••••••';document.getElementById('keystatus').textContent='✓ API key active';document.getElementById('keystatus').className='fstatus ok';}
+  const k=localStorage.getItem('prana_key');
+  if(k){
+    document.getElementById('apikey').value='••••••••••••••••••••';
+    document.getElementById('keystatus').textContent='✓ API key active';
+    document.getElementById('keystatus').className='fstatus ok';
+    document.getElementById('api-row').style.display='none';
+  }
 }
 function setConn(ok,msg){document.getElementById('cdot').className='cdot '+(ok?'ok':'err');document.getElementById('ctext').textContent=msg;}
 function showTab(name,el){document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));document.getElementById('view-'+name).classList.add('active');el.classList.add('active');if(name==='dash')loadDashboard();}
-function saveKey(){const v=document.getElementById('apikey').value.trim();if(!v.startsWith('sk-ant-')){document.getElementById('keystatus').textContent='✗ Should start with sk-ant-';document.getElementById('keystatus').className='fstatus err';return;}sessionStorage.setItem('prana_key',v);document.getElementById('apikey').value='••••••••••••••••••••';document.getElementById('keystatus').textContent='✓ Saved';document.getElementById('keystatus').className='fstatus ok';updateBtn();}
+function saveKey(){const v=document.getElementById('apikey').value.trim();if(!v.startsWith('sk-ant-')){document.getElementById('keystatus').textContent='✗ Should start with sk-ant-';document.getElementById('keystatus').className='fstatus err';return;}localStorage.setItem('prana_key',v);document.getElementById('apikey').value='••••••••••••••••••••';document.getElementById('keystatus').textContent='✓ Saved';document.getElementById('keystatus').className='fstatus ok';document.getElementById('api-row').style.display='none';updateBtn();}
 let queue=[];
 const drop=document.getElementById('drop');
 drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over');});
@@ -232,10 +237,10 @@ drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over'
 function addFiles(files){Array.from(files).forEach(f=>{if(!f.type.startsWith('image/'))return;const r=new FileReader();r.onload=e=>{queue.push({file:f,url:e.target.result,status:'pending'});renderQ();updateBtn();};r.readAsDataURL(f);});}
 function renderQ(){const sec=document.getElementById('qsec'),grid=document.getElementById('qgrid'),meta=document.getElementById('qmeta');if(!queue.length){sec.style.display='none';return;}sec.style.display='block';const done=queue.filter(q=>q.status==='done').length,pend=queue.filter(q=>q.status==='pending').length;meta.textContent=`${queue.length} cards · ${done} processed · ${pend} pending`;const ic={pending:'⏳',processing:'⚡',done:'✓',error:'✗'},lb={pending:'Ready',processing:'Reading...',done:'Done',error:'Error'};grid.innerHTML=queue.map((item,i)=>`<div class="qi"><img src="${item.url}"><div class="qov ${item.status}"><div class="qicon">${ic[item.status]}</div>${lb[item.status]}</div>${item.status==='pending'?`<button class="qrm" onclick="removeQ(${i})">×</button>`:''}</div>`).join('');}
 function removeQ(i){queue.splice(i,1);renderQ();updateBtn();}
-function updateBtn(){const btn=document.getElementById('pbtn'),pend=queue.filter(q=>q.status==='pending').length,hasKey=!!sessionStorage.getItem('prana_key');btn.disabled=!pend||!hasKey;btn.textContent=!hasKey?'Save API key first':!pend?'No cards to process':`Process ${pend} Card${pend>1?'s':''} with Claude AI`;}
+function updateBtn(){const btn=document.getElementById('pbtn'),pend=queue.filter(q=>q.status==='pending').length,hasKey=!!localStorage.getItem('prana_key');btn.disabled=!pend||!hasKey;btn.textContent=!hasKey?'Save API key first':!pend?'No cards to process':`Process ${pend} Card${pend>1?'s':''} with Claude AI`;}
 function log(msg,type=''){const box=document.getElementById('logbox');box.style.display='block';box.innerHTML+=`<div class="${type}">${msg}</div>`;box.scrollTop=box.scrollHeight;}
 async function processAll(){const pending=queue.filter(q=>q.status==='pending');if(!pending.length)return;document.getElementById('pbtn').disabled=true;document.getElementById('pwrap').style.display='block';const newE=[];for(let i=0;i<pending.length;i++){const item=pending[i];item.status='processing';renderQ();log(`📋 Reading card ${i+1} of ${pending.length}...`);try{const e=await extractCard(item.url);if(e){newE.push(e);item.status='done';log(`✓ ${e.instructor} · ${e.class_name||'?'} · ${e.date}`,'lok');}else{item.status='error';log(`✗ Could not read card ${i+1}`,'lerr');}}catch(e){item.status='error';log(`✗ ${e.message}`,'lerr');}document.getElementById('pfill').style.width=((i+1)/pending.length*100)+'%';renderQ();}if(newE.length>0){log(`💾 Saving ${newE.length} cards to Google Sheets...`);try{const r=await sheetWrite(newE);log(`✓ Saved! Sheet now has ${r.total} total cards.`,'lok');document.getElementById('tab-dash').innerHTML=`Dashboard <span class="nbadge">+${newE.length}</span>`;}catch(e){log(`✗ Save failed: ${e.message}`,'lerr');}}updateBtn();}
-async function extractCard(dataUrl){const key=sessionStorage.getItem('prana_key'),base64=dataUrl.split(',')[1],mt=dataUrl.split(';')[0].split(':')[1];const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:500,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:mt,data:base64}},{type:'text',text:'Read this Prana Wellness feedback card and return ONLY a JSON object with keys: date, instructor, class_name, service(1-5), cleanliness(1-5), vibe(1-5), the_class(1-5), did_well, improve, referral(1-10). No markdown.'}]}]})});if(!res.ok){const e=await res.json();throw new Error(e.error?.message||'API error');}const d=await res.json();return JSON.parse(d.content[0].text.trim().replace(/```json|```/g,'').trim());}
+async function extractCard(dataUrl){const key=localStorage.getItem('prana_key'),base64=dataUrl.split(',')[1],mt=dataUrl.split(';')[0].split(':')[1];const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:500,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:mt,data:base64}},{type:'text',text:'Read this Prana Wellness feedback card and return ONLY a JSON object with keys: date, instructor, class_name, service(1-5), cleanliness(1-5), vibe(1-5), the_class(1-5), did_well, improve, referral(1-10). No markdown.'}]}]})});if(!res.ok){const e=await res.json();throw new Error(e.error?.message||'API error');}const d=await res.json();return JSON.parse(d.content[0].text.trim().replace(/```json|```/g,'').trim());}
 async function loadDashboard(){document.getElementById('dsub').textContent='Loading from Google Sheets...';try{const e=await sheetRead();if(!e.length){document.getElementById('dsub').textContent='No data yet';return;}renderDash(e);document.getElementById('tab-dash').textContent='Dashboard';}catch(e){document.getElementById('dsub').textContent='Could not load data';}}
 function renderDash(entries){
   const total=entries.length,svc=avg(entries.map(e=>e.service)),cln=avg(entries.map(e=>e.cleanliness)),vib=avg(entries.map(e=>e.vibe)),cls=avg(entries.map(e=>e.the_class)),ovr=avg([svc,cln,vib,cls]),nps=avg(entries.map(e=>e.referral)),p10=entries.filter(e=>e.referral>=10).length,p9=entries.filter(e=>e.referral===9).length,p8=entries.filter(e=>e.referral<=8).length,nothing=entries.filter(e=>skip(e.improve)).length;
